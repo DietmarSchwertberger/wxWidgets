@@ -1620,7 +1620,8 @@ public:
         (see wxGrid::UsesOverlaySelection()) and the highlighted cells are those
         of the rows or columns spanned by the selection, if it is a single
         block, or of the row or column of the current cell if there is no
-        selection. This can be changed using wxGridOverlayOptions. Like DrawBorder(), this method is responsible for drawing the
+        selection. This can be changed using wxGridOverlayOptions.
+        Like DrawBorder(), this method is responsible for drawing the
         border inside the given @a rect and for adjusting the rectangle to the
         area inside the border. DrawLabel() is called after it.
 
