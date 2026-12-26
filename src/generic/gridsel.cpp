@@ -1055,6 +1055,10 @@ void wxGridSelection::ComputeSelectionShape(const wxRect& renderExtent)
         updateRect = m_selectionShape->GetBoundingBox();
     }
 
+    // If nothing was selected before, the labels of the current cell were
+    // highlighted and may need to be updated.
+    const bool refreshCurrentCell = updateRect.IsEmpty();
+
     m_selectionShape.reset(new wxSelectionShape);
 
     std::vector<wxRect> rectangles;
@@ -1119,6 +1123,15 @@ void wxGridSelection::ComputeSelectionShape(const wxRect& renderExtent)
     }
 
     m_grid->RefreshRect(!updateRect.IsEmpty() ? &updateRect : nullptr);
+
+    if ( refreshCurrentCell )
+        m_grid->RefreshBlock(m_grid->m_currentCellCoords);
+
+    // When the labels are highlighted for multiple blocks, some of them may
+    // correspond to the blocks scrolled out of view and so not be covered by
+    // the rectangle above.
+    if ( m_grid->GetOverlayOptions().ShouldHighlightLabelsForMultipleBlocks() )
+        m_grid->RefreshArea(wxGA_RowLabels | wxGA_ColLabels);
 }
 
 const wxSelectionShape&
