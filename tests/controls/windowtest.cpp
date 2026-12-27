@@ -13,7 +13,9 @@
     #include "wx/app.h"
     #include "wx/window.h"
     #include "wx/button.h"
+    #include "wx/checkbox.h"
     #include "wx/panel.h"
+    #include "wx/radiobut.h"
     #include "wx/sizer.h"
     #include "wx/stattext.h"
     #include "wx/textctrl.h"
@@ -1064,6 +1066,144 @@ TEST_CASE("Window::AccessibleName", "[window][accessibility]")
     CHECK( wxString(defaultName) == "Label" );
 
     acc->Release();
+}
+
+namespace
+{
+
+// Used by the CBT hook below to query the window being destroyed.
+struct AccessibleDestroyData
+{
+    HWND hwnd = nullptr;
+
+    // Object obtained by the client before the window destruction.
+    IAccessible* acc = nullptr;
+
+    bool called = false;
+    bool asserted = false;
+
+    // Results of using the existing object and the newly requested one.
+    HRESULT hrOld = S_OK;
+    HRESULT hrNew = E_FAIL;
+};
+
+AccessibleDestroyData* gs_accessibleDestroyData = nullptr;
+
+HRESULT GetAccessible(HWND hwnd, IAccessible** acc)
+{
+    return ::AccessibleObjectFromWindow(hwnd,
+                                        static_cast<DWORD>(OBJID_CLIENT),
+                                        IID_IAccessible,
+                                        reinterpret_cast<void**>(acc));
+}
+
+HRESULT GetAccessibleRole(IAccessible* acc, long* role)
+{
+    VARIANT self;
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+
+    VARIANT var;
+    ::VariantInit(&var);
+
+    const HRESULT hr = acc->get_accRole(self, &var);
+    *role = var.vt == VT_I4 ? var.lVal : 0;
+
+    return hr;
+}
+
+// Simulates an accessibility client using the window while it is destroyed.
+LRESULT CALLBACK AccessibleDestroyHook(int code, WPARAM wParam, LPARAM lParam)
+{
+    AccessibleDestroyData* const data = gs_accessibleDestroyData;
+    if ( code == HCBT_DESTROYWND && data &&
+            reinterpret_cast<HWND>(wParam) == data->hwnd )
+    {
+        data->called = true;
+
+        // Don't let the exceptions thrown by the test assert handler escape
+        // from the hook.
+        try
+        {
+            long role;
+            data->hrOld = GetAccessibleRole(data->acc, &role);
+
+            IAccessible* acc = nullptr;
+            data->hrNew = GetAccessible(data->hwnd, &acc);
+            if ( data->hrNew == S_OK )
+            {
+                data->hrNew = GetAccessibleRole(acc, &role);
+                acc->Release();
+            }
+        }
+        catch ( ... )
+        {
+            data->asserted = true;
+        }
+    }
+
+    return ::CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+template <typename T>
+void TestAccessibleDestroy(long roleExpected, bool ownerDrawn)
+{
+    auto control = make_unique<T>(wxTheApp->GetTopWindow(), wxID_ANY, "Label");
+    if ( ownerDrawn )
+        control->SetForegroundColour(*wxRED);
+
+    AccessibleDestroyData data;
+    data.hwnd = GetHwndOf(control.get());
+    REQUIRE( GetAccessible(data.hwnd, &data.acc) == S_OK );
+
+    long role = 0;
+    CHECK( GetAccessibleRole(data.acc, &role) == S_OK );
+    CHECK( role == roleExpected );
+
+    gs_accessibleDestroyData = &data;
+    const HHOOK hook = ::SetWindowsHookEx(WH_CBT, AccessibleDestroyHook,
+                                          nullptr, ::GetCurrentThreadId());
+    control.reset();
+    if ( hook )
+        ::UnhookWindowsHookEx(hook);
+    gs_accessibleDestroyData = nullptr;
+
+    CHECK( hook );
+    CHECK( data.called );
+    CHECK( !data.asserted );
+
+    // The existing object can't be used any more, but asking for a new one
+    // must still work, as the window itself still exists at this moment.
+    CHECK( data.hrOld == E_FAIL );
+    CHECK( data.hrNew == S_OK );
+
+    // The client can continue to hold on to the object after the destruction.
+    CHECK( GetAccessibleRole(data.acc, &role) == E_FAIL );
+    CHECK( data.acc->Release() == 0 );
+}
+
+} // anonymous namespace
+
+// Check that using the accessible object while the window is being destroyed,
+// or after this, doesn't result in asserts or crashes.
+TEST_CASE("Window::AccessibleDestroy", "[window][accessibility]")
+{
+    const bool ownerDrawn = GENERATE(false, true);
+    INFO( "Owner drawn: " << ownerDrawn );
+
+#if wxUSE_CHECKBOX
+    SECTION("wxCheckBox")
+    {
+        TestAccessibleDestroy<wxCheckBox>(ROLE_SYSTEM_CHECKBUTTON, ownerDrawn);
+    }
+#endif // wxUSE_CHECKBOX
+
+#if wxUSE_RADIOBTN
+    SECTION("wxRadioButton")
+    {
+        TestAccessibleDestroy<wxRadioButton>(ROLE_SYSTEM_RADIOBUTTON, ownerDrawn);
+    }
+#endif // wxUSE_RADIOBTN
 }
 
 #endif // __WXMSW__ && wxUSE_ACCESSIBILITY

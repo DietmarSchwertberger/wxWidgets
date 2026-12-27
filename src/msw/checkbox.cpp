@@ -52,6 +52,16 @@ void wxCheckBox::Init()
     m_state = wxCHK_UNCHECKED;
 }
 
+wxCheckBox::~wxCheckBox()
+{
+#if wxUSE_ACCESSIBILITY
+    // Our accessible object uses this object as wxCheckBox, so it must not be
+    // used any more once this destructor returns, while it could still be when
+    // the window is destroyed in the base class destructor.
+    SetAccessible(nullptr);
+#endif // wxUSE_ACCESSIBILITY
+}
+
 bool wxCheckBox::Create(wxWindow *parent,
                         wxWindowID id,
                         const wxString& label,

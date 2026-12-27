@@ -29,6 +29,8 @@ public:
         Create(parent, id, label, pos, size, style, validator, name);
     }
 
+    virtual ~wxCheckBox();
+
     bool Create(wxWindow *parent,
                 wxWindowID id,
                 const wxString& label,
